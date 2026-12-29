@@ -581,3 +581,24 @@ private final class Proxy {
         }
     }
 }
+
+extension IntegrationTests {
+    func testDesktopRefusalDoesNotBreakTrustedSession() throws {
+        try pair()
+        var responses = [Desktop]()
+        client.desktopEvent = { responses.append($0) }
+        client.desktop(.listV1)
+        wait("список дисплеев") { !responses.isEmpty }
+        guard case .displays(let ids) = responses.first else { return XCTFail() }
+        client.desktop(.request(ids.first ?? 0, true))
+        if !ids.isEmpty {
+            wait("отдельное разрешение") { server.desktop != nil }
+            XCTAssertEqual(server.desktop?.running, false)
+            server.desktop?.stop("Отказ")
+        }
+        wait("отказ") { responses.count == 2 }
+        guard case .ended = responses.last else { return XCTFail() }
+        XCTAssertNil(server.desktop)
+        XCTAssertEqual(client.phase, .connected)
+    }
+}

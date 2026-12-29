@@ -34,6 +34,7 @@ enum ProtocolError: Error, Equatable {
 
 /// Сообщения внутри зашифрованного канала: байт типа + полезная нагрузка.
 enum Message: Equatable {
+    case desktop(Desktop)
     case identity(IdentityPayload)
     case pairingPending
     case pairingConfirm
@@ -67,6 +68,7 @@ enum Message: Equatable {
         case .music(let status): return Data([0x53]) + (try JSONEncoder().encode(status))
         case .speakers(let status): return Data([0x54]) + (try JSONEncoder().encode(status))
         case .apps(let status): return Data([0x51]) + (try JSONEncoder().encode(status))
+        case .desktop(let packet): return Data([0x70]) + (try packet.encode())
         case .icon(let id, let png):
             let name = Data(id.utf8)
             guard !name.isEmpty, name.count <= 255, name.count + png.count <= Wire.maxIcon else { throw ProtocolError.malformed }
@@ -95,6 +97,7 @@ enum Message: Equatable {
         case (0x53, 1...): self = .music(try Self.json(body))
         case (0x54, 1...): self = .speakers(try Self.json(body))
         case (0x51, 1...): self = .apps(try Self.json(body))
+        case (0x70, 1...): self = .desktop(try Desktop.decode(body))
         case (0x61, 2...):
             let length = Int(body[body.startIndex])
             let rest = body.dropFirst()

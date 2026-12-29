@@ -12,7 +12,10 @@ struct ReceiverApp: App {
                 StartupFailure()
             }
         } label: {
-            Image(systemName: "appletvremote.gen4")
+            Group {
+                if let server = model.server { DesktopIndicator(server: server) }
+                else { Image(systemName: "appletvremote.gen4") }
+            }
                 .accessibilityLabel("Mac Remote")
                 #if DEBUG
                 .onAppear { PanelSnapshot.takeIfRequested(model) }
@@ -47,6 +50,8 @@ private struct ReceiverPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            if let port = server.port { Text("Локальный порт \(String(port))").font(.caption) }
+            if let desktop = server.desktop { DesktopControls(session: desktop) }
             if server.storageFailed {
                 Label("Не удалось сохранить изменения в Связке ключей", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -290,3 +295,28 @@ private enum PanelSnapshot {
     }
 }
 #endif
+
+private struct DesktopIndicator: View {
+    @ObservedObject var server: ReceiverServer
+    var body: some View {
+        Image(systemName: server.desktop == nil ? "appletvremote.gen4" : "rectangle.inset.filled.and.person.filled")
+        if server.desktop != nil { Text("Экран") }
+    }
+}
+
+private struct DesktopControls: View {
+    @ObservedObject var session: DesktopHost
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(session.running ? "Идёт показ экрана" : "Запрос показа экрана").bold()
+            Text("\(session.name) · \(session.fingerprint)").font(.caption)
+            Text("Дисплей \(String(session.id)) · \(session.sound ? "С системным звуком" : "Без звука")")
+            HStack {
+                if !session.running && !session.authorizing {
+                    Button("Разрешить один раз…") { session.approve() }
+                }
+                Button("Остановить", role: .destructive) { session.stop() }
+            }
+        }
+    }
+}
