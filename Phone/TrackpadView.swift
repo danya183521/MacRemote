@@ -141,6 +141,7 @@ struct TrackpadPad: UIViewRepresentable {
 }
 
 struct TrackpadScreen: View {
+    var compact = false
     @EnvironmentObject private var model: RemoteModel
     @AppStorage("trackpadHintSeen") private var hintSeen = false
 
@@ -148,7 +149,7 @@ struct TrackpadScreen: View {
         VStack(spacing: Theme.spacing) {
             TrackpadPad(engine: model.engine)
                 .overlay {
-                    if !hintSeen { hint }
+                    if !hintSeen && !compact { hint }
                 }
                 .glass(in: RoundedRectangle(cornerRadius: 34, style: .continuous))
             HStack(spacing: Theme.spacing) {
@@ -157,16 +158,16 @@ struct TrackpadScreen: View {
                 Tile(symbol: "chevron.right", title: "Стол") { model.send(.system(.spaceRight)) }
                 Tile(symbol: "magnifyingglass", title: "Spotlight") { model.send(.system(.spotlight)) }
             }
-            .frame(height: 62)
+            .frame(height: compact ? 54 : 62)
             HStack(spacing: Theme.spacing) {
                 mouseButton(.left, title: "Левая кнопка")
                 mouseButton(.right, title: "Правая кнопка")
-                    .frame(width: 120)
+                    .frame(width: compact ? 88 : 120)
             }
-            .frame(height: 64)
+            .frame(height: compact ? 46 : 64)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+        .padding(.horizontal, compact ? 8 : 16)
+        .padding(.bottom, compact ? 4 : 12)
     }
 
     private var hint: some View {

@@ -188,3 +188,28 @@ extension CryptoTests {
         XCTAssertEqual(input.log, expected)
     }
 }
+
+extension StorageTests {
+    func testScreenGrantBoundToBothKeys() throws {
+        let memory = MemoryStore()
+        let store = try TrustStore(store: memory)
+        let phone = DeviceIdentity().publicKey, mac = DeviceIdentity().publicKey
+        let other = DeviceIdentity().publicKey
+        let device = TrustedDevice(key: phone, name: "iPhone", pairedAt: Date())
+        try store.add(device)
+        XCTAssertFalse(store.allowsScreen(phone, mac: mac))
+        try store.setScreen(phone, owner: mac)
+        let reopened = try TrustStore(store: memory)
+        XCTAssertTrue(reopened.allowsScreen(phone, mac: mac))
+        XCTAssertFalse(reopened.allowsScreen(phone, mac: other))
+        XCTAssertFalse(reopened.allowsScreen(other, mac: mac))
+        XCTAssertThrowsError(try reopened.setScreen(other, owner: mac))
+        try reopened.setScreen(phone, owner: nil)
+        XCTAssertFalse(try TrustStore(store: memory).allowsScreen(phone, mac: mac))
+        XCTAssertTrue(reopened.contains(phone))
+        try reopened.setScreen(phone, owner: mac)
+        try reopened.remove(phone)
+        try reopened.add(device)
+        XCTAssertFalse(reopened.allowsScreen(phone, mac: mac))
+    }
+}

@@ -88,6 +88,7 @@ struct TrustedDevice: Codable, Equatable, Identifiable {
     let key: Data
     var name: String
     var pairedAt: Date
+    var screenOwner: Data? = nil
     var id: Data { key }
 }
 
@@ -107,6 +108,17 @@ final class TrustStore {
 
     func add(_ device: TrustedDevice) throws {
         try save(devices.filter { $0.key != device.key } + [device])
+    }
+
+    func allowsScreen(_ key: Data, mac: Data) -> Bool {
+        device(for: key)?.screenOwner == mac
+    }
+
+    func setScreen(_ key: Data, owner: Data?) throws {
+        guard let index = devices.firstIndex(where: { $0.key == key }) else { throw ProtocolError.unexpected }
+        var updated = devices
+        updated[index].screenOwner = owner
+        try save(updated)
     }
 
     func remove(_ key: Data) throws {

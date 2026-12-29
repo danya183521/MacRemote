@@ -140,40 +140,58 @@ private struct DesktopCanvas: View {
   @State private var keyboard = false
   @State private var muted = false
 
-  var body: some View {
-    ZStack(alignment: .top) {
-      Color.black.ignoresSafeArea()
-      DesktopSurface(client: client, player: player, size: session.size, relative: relative)
-        .ignoresSafeArea()
-      HStack(spacing: 22) {
-        Button {
-          session.stop()
-        } label: {
-          Image(systemName: "xmark")
-        }
-        Button {
-          relative.toggle()
-        } label: {
-          Image(systemName: relative ? "rectangle.and.hand.point.up.left" : "hand.tap")
-        }
-        .accessibilityLabel(relative ? "Трекпад" : "Прямое касание")
-        Button {
-          keyboard = true
-        } label: {
-          Image(systemName: "keyboard")
-        }
-        if session.sound {
-          Button {
-            muted.toggle()
-            player.audio.isMuted = muted
-            player.audio.flush()
-          } label: {
-            Image(systemName: muted ? "speaker.slash" : "speaker.wave.2")
-          }
+  @State private var expanded = false
+
+  private func tool(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: icon).font(.system(size: 18, weight: .medium))
+        .frame(width: 44, height: 44).contentShape(Rectangle())
+    }.accessibilityLabel(title)
+  }
+
+  private var controls: some View {
+    HStack(spacing: 2) {
+      tool("xmark", "Остановить и выбрать дисплей") { session.stop() }
+      tool(relative ? "rectangle.and.hand.point.up.left" : "hand.tap", "Режим касания") {
+        relative.toggle()
+      }.accessibilityValue(relative ? "Трекпад" : "Прямое касание")
+      if session.sound {
+        tool(muted ? "speaker.slash" : "speaker.wave.2", muted ? "Включить звук" : "Выключить звук") {
+          muted.toggle()
+          player.audio.isMuted = muted
+          player.audio.flush()
         }
       }
-      .padding(12).background(.thinMaterial, in: Capsule())
+      tool(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+           expanded ? "Показать трекпад" : "Во весь экран") { expanded.toggle() }
+      tool("keyboard", "Клавиатура и модификаторы") { keyboard = true }
+        .background(Theme.accent.opacity(0.3), in: Circle())
     }
+    .tint(.white).padding(4).background(.thinMaterial, in: Capsule())
+  }
+
+  var body: some View {
+    GeometryReader { proxy in
+      let wide = proxy.size.width > proxy.size.height
+      let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 8))
+      layout {
+        VStack(spacing: 6) {
+          DesktopSurface(client: client, player: player, size: session.size, relative: relative)
+            .background(.black)
+            .clipShape(RoundedRectangle(cornerRadius: expanded ? 0 : 16))
+            .accessibilityLabel("Экран Mac")
+            .frame(height: expanded || wide ? nil : min(proxy.size.height * 0.43,
+              proxy.size.width * session.size.height / session.size.width))
+          if !expanded { controls }
+        }
+        .padding(.horizontal, expanded ? 0 : 8)
+        .frame(width: wide && !expanded ? proxy.size.width * 0.52 : nil)
+        .overlay(alignment: .top) { if expanded { controls } }
+        if !expanded { TrackpadScreen(compact: true) }
+      }
+      .frame(width: proxy.size.width, height: proxy.size.height)
+    }
+    .background(Theme.backdrop.ignoresSafeArea())
     .statusBarHidden()
     .onChange(of: phase) { _, state in
       if state != .active { session.stop() }

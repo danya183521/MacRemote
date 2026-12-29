@@ -138,6 +138,10 @@ private struct ReceiverPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Доверенные устройства").font(.subheadline.weight(.semibold))
                 ForEach(server.trusted) { device in
+                    if server.allowsScreen(device.key) {
+                        Button("Отозвать показ экрана · \(device.name)") { server.revokeScreen(device.key) }
+                            .font(.caption)
+                    }
                     DeviceRow(device: device, online: server.connected.contains(device.key), pingResult: pingResults[device.key],
                               ping: { ping(device) }, revoke: { revoking = device })
                 }
@@ -311,6 +315,10 @@ private struct DesktopControls: View {
             Text(session.running ? "Идёт показ экрана" : "Запрос показа экрана").bold()
             Text("\(session.name) · \(session.fingerprint)").font(.caption)
             Text("Дисплей \(String(session.id)) · \(session.sound ? "С системным звуком" : "Без звука")")
+            if !session.running && !session.authorizing {
+                Button("Всегда разрешать этому iPhone…") { session.approve(always: true) }
+                Text("Все дисплеи и системный звук по запросу. Доступ можно отозвать ниже.").font(.caption)
+            }
             HStack {
                 if !session.running && !session.authorizing {
                     Button("Разрешить один раз…") { session.approve() }

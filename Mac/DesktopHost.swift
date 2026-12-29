@@ -66,16 +66,21 @@ final class DesktopHost: NSObject, ObservableObject, SCStreamOutput, SCStreamDel
 
   @objc private func interrupt() { stop("Изменилось состояние Mac или дисплеев") }
 
-  func approve() {
+  var remember: () -> Bool = { false }
+
+  func approve(always: Bool = false, saved: Bool = false) {
     guard !authorizing, !running, !stopped else { return }
     authorizing = true
     Task { @MainActor in
       do {
-        let approved = try await auth.evaluatePolicy(
-          .deviceOwnerAuthentication,
-          localizedReason:
-            "Передать экран \(id) \(sound ? "и системный звук" : "без звука") устройству \(name) [\(fingerprint)]"
-        )
+        guard !stopped else { return }
+        var approved = saved
+        if !saved {
+          let scope = always ? "Всегда разрешать просмотр всех дисплеев и системный звук" :
+            "Передать экран \(id) \(sound ? "и системный звук" : "без звука") один раз"
+          approved = try await auth.evaluatePolicy(.deviceOwnerAuthentication,
+            localizedReason: "\(scope) для \(name) [\(fingerprint)]")
+        }
         guard
           mayCapture(
             ownerApproved: approved, cancelled: stopped,
@@ -111,6 +116,7 @@ final class DesktopHost: NSObject, ObservableObject, SCStreamOutput, SCStreamDel
         stream = capture
         try capture.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
         if sound { try capture.addStreamOutput(self, type: .audio, sampleHandlerQueue: .main) }
+        if always && !remember() { return stop("Не удалось сохранить разрешение") }
         output(.started(config.width, config.height))
         try await capture.startCapture()
         guard !stopped else {

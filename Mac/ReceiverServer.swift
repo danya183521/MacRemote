@@ -45,6 +45,18 @@ final class ReceiverServer: ObservableObject {
     @Published private(set) var desktop: DesktopHost?
     private weak var viewer: Peer?
 
+    func allowsScreen(_ key: Data) -> Bool {
+        trust.allowsScreen(key, mac: identity.publicKey)
+    }
+
+    func revokeScreen(_ key: Data) {
+        if case .established(let device)? = viewer?.stage, device.key == key { desktop?.stop() }
+        do {
+            try trust.setScreen(key, owner: nil)
+            trusted = trust.devices
+        } catch { storageFailed = true }
+    }
+
     private func releaseDesktop(_ peer: Peer) {
         if viewer === peer { desktop?.stop() }
     }
@@ -73,6 +85,16 @@ final class ReceiverServer: ObservableObject {
                 guard case .established = peer.stage, !peer.link.closed else { return }
                 self.send(.desktop(packet), to: peer)
             }
+            session.remember = { [weak self, weak session, weak peer] in
+                guard let self, let session, let peer, self.desktop === session, self.viewer === peer,
+                      case .established(let current) = peer.stage, current.key == device.key else { return false }
+                do {
+                    try self.trust.setScreen(device.key, owner: self.identity.publicKey)
+                    self.trusted = self.trust.devices
+                    return true
+                } catch { self.storageFailed = true; return false }
+            }
+            if allowsScreen(device.key) { session.approve(saved: true) }
             session.click = { [weak self] in
                 self?.onCommand(.button(.left, down: true, clicks: 1))
                 self?.onCommand(.button(.left, down: false, clicks: 1))
