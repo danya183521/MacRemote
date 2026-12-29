@@ -350,7 +350,16 @@ final class ReceiverServer: ObservableObject {
             case .ping(let id): send(.pong(id), to: peer)
             case .pong(let id): peer.pings.removeValue(forKey: id)?()
             case .desktop(let packet): handleDesktop(packet, peer: peer, device: device)
-            case .command(let command): if desktop?.authorizing != true { onCommand(command) }
+            case .command(let command):
+                // Пока открыта системная проверка, пропускаем только отпускание.
+                if desktop?.authorizing == true {
+                    switch command {
+                    case .button(_, down: false, clicks: _): break
+                    case .modifiers(let flags) where flags.isEmpty: break
+                    default: return
+                    }
+                }
+                onCommand(command)
             default: throw ProtocolError.unexpected
             }
 

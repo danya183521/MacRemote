@@ -52,6 +52,13 @@ final class TrackpadSurface: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Последняя позиция может прийти только в touchesEnded.
+        var final = [Int: CGPoint]()
+        for touch in touches {
+            let point = touch.location(in: self)
+            if let id = ids[touch], dots[touch]?.position != point { final[id] = point }
+        }
+        if !final.isEmpty { engine?.moved(final, time: touches.map(\.timestamp).max() ?? 0) }
         for touch in touches {
             if let id = ids.removeValue(forKey: touch) { engine?.ended(id, time: touch.timestamp) }
             removeDot(for: touch)

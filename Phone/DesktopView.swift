@@ -206,7 +206,8 @@ private struct DesktopSurface: UIViewRepresentable {
     var relative = false
     private var zoom: CGFloat = 1
     private var offset = CGPoint.zero
-    private var last = 0.0
+    private var motion = RelativeMotion()
+    private var movingPointer = false
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -237,14 +238,24 @@ private struct DesktopSurface: UIViewRepresentable {
       setNeedsLayout()
     }
     @objc private func pan(_ gesture: UIPanGestureRecognizer) {
+      if gesture.state == .cancelled || gesture.state == .failed {
+        motion = RelativeMotion()
+        movingPointer = false
+        return
+      }
+      let final = gesture.state == .ended
+      if gesture.state == .began {
+        movingPointer = relative && gesture.numberOfTouches == 1
+        motion = RelativeMotion()
+      }
+      // При отпускании число касаний уже равно нулю. Сохраняем режим жеста.
+      if gesture.numberOfTouches > 1 { movingPointer = false }
       let delta = gesture.translation(in: self)
-      if relative && gesture.numberOfTouches == 1 {
-        let now = CACurrentMediaTime()
-        guard now - last >= 1.0 / 90 else { return }
-        last = now
-        client?.send(
-          .move(dx: Int16(clamping: Int(delta.x * 2)), dy: Int16(clamping: Int(delta.y * 2))))
-      } else if gesture.numberOfTouches > 0 {
+      if movingPointer {
+        if let command = motion.step(delta, time: CACurrentMediaTime(), final: final) {
+          client?.send(command)
+        }
+      } else {
         offset.x += delta.x
         offset.y += delta.y
         setNeedsLayout()

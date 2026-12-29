@@ -159,3 +159,32 @@ final class StorageTests: XCTestCase {
         XCTAssertTrue(limiter.allows("a", now: 61.5))
     }
 }
+
+extension CryptoTests {
+    func testAuthenticatedInputThroughRouter() throws {
+        let (c, s) = try secrets(mode: .authenticate)
+        var sender = SecureChannel(secrets: c, role: .client)
+        var receiver = SecureChannel(secrets: s, role: .server)
+        var decoder = FrameDecoder()
+        let input = RecordingInput()
+        let router = CommandRouter(input: input, media: input, apps: input)
+        let functions: [UInt16] = [122,120,99,118,96,97,98,100,101,109,103,111]
+        XCTAssertEqual(KeyCode.function, functions)
+        var commands: [Command] = [.move(dx: -3, dy: 2), .scroll(dx: 44, dy: -22),
+                                   .modifiers(.command), .key(code: KeyCode.letter("c"), modifiers: .command),
+                                   .modifiers([]), .text("Ё hello perché"), .system(.spaceLeft)]
+        commands += functions.map { .key(code: $0, modifiers: []) }
+        let media: [MediaKey] = [.playPause, .previous, .next, .volumeDown, .volumeUp, .mute, .brightnessDown, .brightnessUp]
+        commands += media.map { .media($0) }
+        for item in commands {
+            let frame = FrameDecoder.frame(try sender.seal(Message.command(item).encoded()))
+            let body = try XCTUnwrap(decoder.append(frame).first)
+            guard case .command(let decoded) = try Message(decoding: receiver.open(body)) else { return XCTFail() }
+            router.perform(decoded)
+        }
+        var expected = ["move -3 2", "scroll 44 -22", "hold ⌘", "key 8 ⌘", "hold ", "text Ё hello perché", "key 123 ⌃"]
+        expected += functions.map { "key \($0) " }
+        expected += media.map { "media \($0)" }
+        XCTAssertEqual(input.log, expected)
+    }
+}

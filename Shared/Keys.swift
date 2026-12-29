@@ -30,3 +30,31 @@ enum KeyCode {
         ansi[character] ?? 0
     }
 }
+
+/// Управляющие символы из UIKeyInput должны пройти тем же путём, что и кнопки.
+enum KeyboardInput {
+    static func key(for text: String, held: Modifiers) -> UInt16? {
+        switch text {
+        case "\n", "\r", "\r\n": return KeyCode.returnKey
+        case "\t": return KeyCode.tab
+        case "\u{8}", "\u{7f}": return KeyCode.delete
+        case "\u{1b}": return KeyCode.escape
+        default:
+            guard !held.isEmpty, text.count == 1, let character = text.first else { return nil }
+            return KeyCode.code(for: character)
+        }
+    }
+
+    /// Модификаторы действуют на одну клавишу. Готовые системные действия
+    /// и буквальный текст не должны наследовать их на стороне Mac.
+    static func sequence(_ command: Command, held: Modifiers) -> [Command] {
+        guard !held.isEmpty else { return [command] }
+        switch command {
+        case .key(let code, let extra):
+            return [.key(code: code, modifiers: held.union(extra)), .modifiers([])]
+        case .text, .system, .safari, .safariOpen, .window:
+            return [.modifiers([]), command]
+        default: return [command]
+        }
+    }
+}

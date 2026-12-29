@@ -63,7 +63,7 @@ final class TrackpadEngine {
 
     /// Нужно ли вызывать `tick`: идёт инерция прокрутки или ожидается долгое нажатие.
     var needsTicks: Bool {
-        inertia != nil || (touches.count == 1 && mode == .undecided && !dragging)
+        inertia != nil || (touches.count == 1 && maxTouches == 1 && mode == .undecided && !dragging)
     }
 
     // MARK: Касания
@@ -83,6 +83,15 @@ final class TrackpadEngine {
         } else if mode == .pointing && !dragging {
             // Второй палец присоединился к движению указателя — заново решаем, прокрутка это или щипок.
             mode = .undecided
+        }
+        if !touches.isEmpty {
+            tapDragCandidate = false
+            lastTap = nil
+            if touches.count == 2 && mode != .finished && !dragging {
+                // Третий палец сменил прокрутку на свайп. Старая инерция уже не нужна.
+                mode = .undecided
+                scrollVelocity = .zero
+            }
         }
         touches[id] = Touch(start: point, point: point)
         maxTouches = max(maxTouches, touches.count)
@@ -105,8 +114,8 @@ final class TrackpadEngine {
         case 1:
             if mode == .undecided, travelled > Tuning.slop {
                 mode = .pointing
+                lastTap = nil
                 if tapDragCandidate, settings.tapToClick { startDrag() }
-                return
             }
             guard mode == .pointing else { return }
             let speed = hypot(delta.x, delta.y) / elapsed
@@ -117,7 +126,7 @@ final class TrackpadEngine {
         case 2:
             twoFingersMoved(elapsed: elapsed)
         case 3...:
-            guard mode != .finished else { return }
+            guard mode != .finished, !dragging else { return }
             let shift = CGPoint(x: centroid.x - anchorCentroid.x, y: centroid.y - anchorCentroid.y)
             guard hypot(shift.x, shift.y) > Tuning.swipeDistance else { return }
             mode = .finished
@@ -137,7 +146,9 @@ final class TrackpadEngine {
         guard touches.isEmpty else {
             if mode == .scrolling { startInertia(time) }
             // Оставшийся после жеста палец не должен внезапно сдвинуть указатель.
-            if mode == .scrolling || mode == .pinching { mode = .finished }
+            if mode == .scrolling || mode == .pinching || (mode == .undecided && travelled >= Tuning.slop) {
+                mode = .finished
+            }
             resetAnchors()
             return
         }
@@ -154,6 +165,8 @@ final class TrackpadEngine {
     /// Система отобрала касания (звонок, жест системы) — ничего не должно остаться зажатым.
     func cancelled() {
         touches.removeAll()
+        lastTap = nil
+        tapDragCandidate = false
         inertia = nil
         mode = .undecided
         if dragging {
@@ -211,7 +224,6 @@ final class TrackpadEngine {
                 mode = .pinching
             } else if shift > Tuning.slop {
                 mode = .scrolling
-                previousCentroid = center
             }
         }
         switch mode {
@@ -246,6 +258,7 @@ final class TrackpadEngine {
     }
 
     private func startDrag() {
+        lastTap = nil
         dragging = true
         emit(.button(.left, down: true, clicks: 1))
         feedback(.dragStart)
@@ -286,5 +299,26 @@ final class TrackpadEngine {
 
     private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
         hypot(a.x - b.x, a.y - b.y)
+    }
+}
+
+/// Относительный режим M8. На экранах 120 Гц объединяем события, сохраняя
+/// дробные пиксели и отправляя остаток при завершении жеста.
+struct RelativeMotion {
+    private var pending = CGPoint.zero
+    private var last: TimeInterval?
+
+    mutating func step(_ delta: CGPoint, time: TimeInterval, final: Bool) -> Command? {
+        pending.x += delta.x * 2
+        pending.y += delta.y * 2
+        if let last, !final, time - last < 1.0 / 90 { return nil }
+        let x = Int16(clamping: Int(pending.x))
+        let y = Int16(clamping: Int(pending.y))
+        pending.x -= CGFloat(x)
+        pending.y -= CGFloat(y)
+        if final { self = RelativeMotion() }
+        guard x != 0 || y != 0 else { return nil }
+        if !final { last = time }
+        return .move(dx: x, dy: y)
     }
 }
