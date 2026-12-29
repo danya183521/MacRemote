@@ -1,0 +1,87 @@
+name: MacRemote
+options:
+  createIntermediateGroups: true
+settings:
+  SWIFT_VERSION: "5.0"
+  DEVELOPMENT_LANGUAGE: ru
+  MARKETING_VERSION: "0.1"
+  CURRENT_PROJECT_VERSION: "1"
+  GENERATE_INFOPLIST_FILE: YES
+  INFOPLIST_KEY_CFBundleDisplayName: Mac Remote
+  INFOPLIST_KEY_NSLocalNetworkUsageDescription: Mac Remote находит Mac и обменивается с ним командами только в локальной сети.
+targets:
+  # Приёмник в строке меню Mac.
+  Receiver:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources: [Shared, Mac]
+    info:
+      path: Mac/Info.plist
+      properties:
+        NSBonjourServices: [_macremote._tcp]
+        CFBundleName: Mac Remote
+        NSAppleEventsUsageDescription: Mac Remote показывает на iPhone, что играет в «Музыке», и переключает колонки AirPlay.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.macremote.receiver
+        CODE_SIGN_ENTITLEMENTS: Mac/Receiver.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        ENABLE_HARDENED_RUNTIME: YES
+      # Готовое приложение называется «Mac Remote»; отладочная сборка сохраняет прежнее имя и путь.
+      configs:
+        Release:
+          PRODUCT_NAME: Mac Remote
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+  # Пульт на iPhone.
+  Remote:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Shared, Phone]
+    info:
+      path: Phone/Info.plist
+      properties:
+        NSBonjourServices: [_macremote._tcp]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIUserInterfaceStyle: Dark
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.example.macremote.phone
+      TARGETED_DEVICE_FAMILY: "1"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  # Логика обеих сторон собирается в один тестовый пакет и проверяется через loopback.
+  MacRemoteTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - Shared
+      - Tests
+      - Mac/ReceiverServer.swift
+      - Mac/CommandRouter.swift
+      - Mac/MusicController.swift
+      - Mac/WindowLayout.swift
+      - Phone/Layouts.swift
+      - Phone/RemoteClient.swift
+      - Phone/TrackpadEngine.swift
+      - Phone/MacBrowser.swift
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.example.macremote.tests
+schemes:
+  Receiver:
+    build:
+      targets: {Receiver: all}
+    run:
+      config: Debug
+    test:
+      targets: [MacRemoteTests]
+  Remote:
+    build:
+      targets: {Remote: all}
+    run:
+      config: Debug
