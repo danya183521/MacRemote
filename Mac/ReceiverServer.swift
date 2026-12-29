@@ -104,6 +104,15 @@ final class ReceiverServer: ObservableObject {
         }
     }
 
+    @Published private(set) var awake = AwakeStatus()
+    private let power = AwakeController()
+    private var nextPowerRequest = 0.0
+
+    func setAwake(_ minutes: Int) {
+        nextPowerRequest = ProcessInfo.processInfo.systemUptime + 5
+        power.request(minutes)
+    }
+
     private let identity: DeviceIdentity
     private let trust: TrustStore
     private let name: String
@@ -124,6 +133,10 @@ final class ReceiverServer: ObservableObject {
         self.timing = timing
         trusted = trust.devices
         limiter = FailureLimiter(limit: timing.maxFailuresPerMinute)
+        power.publish = { [weak self] state in
+            self?.awake = state
+            self?.broadcast(.awakeStatus(state))
+        }
     }
 
     // MARK: Жизненный цикл
@@ -161,6 +174,7 @@ final class ReceiverServer: ObservableObject {
     }
 
     func stop() {
+        power.stop()
         running = false
         listener?.cancel()
         listener = nil
@@ -232,6 +246,7 @@ final class ReceiverServer: ObservableObject {
     func revoke(_ key: Data) {
         do {
             try trust.remove(key)
+            power.revoke(key)
         } catch {
             storageFailed = true
             return
@@ -371,6 +386,11 @@ final class ReceiverServer: ObservableObject {
             switch message {
             case .ping(let id): send(.pong(id), to: peer)
             case .pong(let id): peer.pings.removeValue(forKey: id)?()
+            case .awakeRequest(let minutes):
+                let now = ProcessInfo.processInfo.systemUptime
+                guard minutes == 0 ? awake.seconds > 0 : now >= nextPowerRequest else { return }
+                nextPowerRequest = now + 5
+                power.request(minutes, by: device.key)
             case .desktop(let packet): handleDesktop(packet, peer: peer, device: device)
             case .command(let command):
                 // Пока открыта системная проверка, пропускаем только отпускание.
@@ -427,6 +447,7 @@ final class ReceiverServer: ObservableObject {
         peer.stage = .established(device)
         peer.link.setDeadline(timing.idle)
         send(.accepted, to: peer)
+        send(.awakeStatus(awake), to: peer)
         snapshot().forEach { send($0, to: peer) }
         refreshConnected()
     }

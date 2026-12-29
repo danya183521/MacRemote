@@ -50,6 +50,7 @@ private struct ReceiverPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            AwakeControls(status: server.awake, request: server.setAwake)
             if let port = server.port { Text("Локальный порт \(String(port))").font(.caption) }
             if let desktop = server.desktop { DesktopControls(session: desktop) }
             if server.storageFailed {
@@ -305,6 +306,7 @@ private struct DesktopIndicator: View {
     var body: some View {
         Image(systemName: server.desktop == nil ? "appletvremote.gen4" : "rectangle.inset.filled.and.person.filled")
         if server.desktop != nil { Text("Экран") }
+        if server.awake.seconds > 0 { Image(systemName: "cup.and.saucer.fill") }
     }
 }
 

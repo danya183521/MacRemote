@@ -67,6 +67,12 @@ final class RemoteClient: ObservableObject {
     @Published private(set) var icons = [String: Data]()
     private var iconsRequested = Set<String>()
 
+    @Published private(set) var awake: AwakeStatus?
+    func setAwake(_ minutes: Int) {
+        guard let attempt, attempt.stage == .connected, awake != nil else { return }
+        send(.awakeRequest(minutes), in: attempt)
+    }
+
     var desktopEvent: (Desktop) -> Void = { _ in }
     private var manual: DiscoveredMac?
 
@@ -254,6 +260,7 @@ final class RemoteClient: ObservableObject {
     private func ended(_ attempt: Attempt) {
         guard self.attempt === attempt else { return }
         self.attempt = nil
+        awake = nil
         desktopEvent(.ended("Соединение закрыто"))
         heartbeat?.cancel()
         attempt.pings.removeAll()
@@ -346,6 +353,7 @@ final class RemoteClient: ObservableObject {
             // Сообщение, которого эта версия не знает (Mac новее), пропускается без разрыва связи.
             guard let message = try open(frame, in: attempt, tolerant: true) else { return }
             switch message {
+            case .awakeStatus(let state): awake = state
             case .desktop(let packet): desktopEvent(packet)
             case .ping(let id):
                 pingsFromMac += 1

@@ -213,3 +213,63 @@ extension StorageTests {
         XCTAssertFalse(reopened.allowsScreen(phone, mac: mac))
     }
 }
+
+final class AwakeTests: XCTestCase {
+    func testWireAndBounds() throws {
+        for minutes in [0,15,30,60,120] {
+            XCTAssertEqual(try Message(decoding: Message.awakeRequest(minutes).encoded()), .awakeRequest(minutes))
+        }
+        let state = Message.awakeStatus(AwakeStatus(seconds: 7200))
+        XCTAssertEqual(try Message(decoding: state.encoded()), state)
+        XCTAssertThrowsError(try Message.awakeRequest(-1).encoded())
+        XCTAssertThrowsError(try Message(decoding: Data([0x71, 255])))
+        XCTAssertThrowsError(try Message(decoding: Message.awakeStatus(AwakeStatus(seconds: 7201)).encoded()))
+    }
+
+    func testTimeoutNoExtensionAndRevocation() {
+        let model = AwakeController()
+        var now = 10.0
+        var released = 0
+        model.now = { now }
+        model.safety = { nil }
+        model.acquire = { seconds in XCTAssertEqual(seconds, 900); return 42 }
+        model.release = { _ in released += 1 }
+        let key = Data([1])
+        model.request(15, by: key)
+        model.request(120)
+        now += 899
+        model.tick()
+        XCTAssertEqual(model.status.seconds, 1)
+        now += 1
+        model.tick()
+        XCTAssertEqual(released, 1)
+        model.request(15, by: key)
+        model.revoke(Data([2]))
+        XCTAssertEqual(model.status.seconds, 900)
+        model.revoke(key)
+        model.stop()
+        XCTAssertEqual(released, 2)
+        XCTAssertEqual(model.status.seconds, 0)
+    }
+
+    func testSafetyAndFailure() {
+        XCTAssertNil(AwakeController.unsafePower(percent: 16, hot: false))
+        XCTAssertNotNil(AwakeController.unsafePower(percent: 15, hot: false))
+        XCTAssertNotNil(AwakeController.unsafePower(percent: nil, hot: false))
+        XCTAssertNotNil(AwakeController.unsafePower(percent: 100, hot: true))
+        let model = AwakeController()
+        model.safety = { nil }
+        model.acquire = { _ in nil }
+        model.request(30)
+        XCTAssertNotNil(model.status.reason)
+        XCTAssertEqual(model.status.seconds, 0)
+        model.acquire = { _ in 7 }
+        var released = false
+        model.release = { _ in released = true }
+        model.request(60)
+        model.safety = { "hot" }
+        model.tick()
+        XCTAssertTrue(released)
+        XCTAssertEqual(model.status.reason, "hot")
+    }
+}

@@ -370,6 +370,9 @@ private struct SettingsForm: View {
     var body: some View {
         Form {
             Section {
+                if let status = client.awake {
+                    AwakeControls(status: status, request: client.setAwake)
+                }
                 LabeledContent("Mac", value: mac.name)
                 LabeledContent("Состояние", value: client.phase == .connected ? "Подключено" : "Нет связи")
                 if client.phase == .connected, let time = client.roundTrip {
