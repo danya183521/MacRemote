@@ -42,6 +42,77 @@ final class ReceiverServer: ObservableObject {
     /// Сообщения о состоянии Mac, которые получает каждое только что подключившееся устройство.
     var snapshot: () -> [Message] = { [] }
 
+    @Published private(set) var desktop: DesktopHost?
+    private weak var viewer: Peer?
+
+    func allowsScreen(_ key: Data) -> Bool {
+        trust.allowsScreen(key, mac: identity.publicKey)
+    }
+
+    func revokeScreen(_ key: Data) {
+        if case .established(let device)? = viewer?.stage, device.key == key { desktop?.stop() }
+        do {
+            try trust.setScreen(key, owner: nil)
+            trusted = trust.devices
+        } catch { storageFailed = true }
+    }
+
+    private func releaseDesktop(_ peer: Peer) {
+        if viewer === peer { desktop?.stop() }
+    }
+
+    private func handleDesktop(_ packet: Desktop, peer: Peer, device: TrustedDevice) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - peer.interval >= 1 { peer.interval = now; peer.count = 0 }
+        peer.count += 1
+        guard peer.count <= 250 else { return peer.link.close() }
+        switch packet {
+        case .listV1:
+            guard now >= peer.nextList else { return }
+            peer.nextList = now + 0.5
+            send(.desktop(.displays(DesktopHost.displays)), to: peer)
+        case .request(let id, let sound):
+            guard desktop == nil, now >= peer.nextRequest, DesktopHost.displays.contains(id) else {
+                return send(.desktop(.ended("Дисплей недоступен или занят")), to: peer)
+            }
+            peer.nextRequest = now + 3
+            viewer = peer
+            let session = DesktopHost(id, sound, device.name, fingerprint(of: device.key))
+            desktop = session
+            session.output = { [weak self, weak peer, weak session] packet in
+                guard let self, let peer, let session, self.desktop === session else { return }
+                if case .ended = packet { self.desktop = nil; self.viewer = nil }
+                guard case .established = peer.stage, !peer.link.closed else { return }
+                self.send(.desktop(packet), to: peer)
+            }
+            session.remember = { [weak self, weak session, weak peer] in
+                guard let self, let session, let peer, self.desktop === session, self.viewer === peer,
+                      case .established(let current) = peer.stage, current.key == device.key else { return false }
+                do {
+                    try self.trust.setScreen(device.key, owner: self.identity.publicKey)
+                    self.trusted = self.trust.devices
+                    return true
+                } catch { self.storageFailed = true; return false }
+            }
+            if allowsScreen(device.key) { session.approve(saved: true) }
+            session.click = { [weak self] in
+                self?.onCommand(.button(.left, down: true, clicks: 1))
+                self?.onCommand(.button(.left, down: false, clicks: 1))
+            }
+        default:
+            if viewer === peer { desktop?.receive(packet) }
+        }
+    }
+
+    @Published private(set) var awake = AwakeStatus()
+    private let power = AwakeController()
+    private var nextPowerRequest = 0.0
+
+    func setAwake(_ minutes: Int) {
+        nextPowerRequest = ProcessInfo.processInfo.systemUptime + 5
+        power.request(minutes)
+    }
+
     private let identity: DeviceIdentity
     private let trust: TrustStore
     private let name: String
@@ -62,6 +133,10 @@ final class ReceiverServer: ObservableObject {
         self.timing = timing
         trusted = trust.devices
         limiter = FailureLimiter(limit: timing.maxFailuresPerMinute)
+        power.publish = { [weak self] state in
+            self?.awake = state
+            self?.broadcast(.awakeStatus(state))
+        }
     }
 
     // MARK: Жизненный цикл
@@ -99,6 +174,7 @@ final class ReceiverServer: ObservableObject {
     }
 
     func stop() {
+        power.stop()
         running = false
         listener?.cancel()
         listener = nil
@@ -170,6 +246,7 @@ final class ReceiverServer: ObservableObject {
     func revoke(_ key: Data) {
         do {
             try trust.remove(key)
+            power.revoke(key)
         } catch {
             storageFailed = true
             return
@@ -208,6 +285,8 @@ final class ReceiverServer: ObservableObject {
         }
         let link: FrameLink
         let host: String
+        var interval = 0.0, nextRequest = 0.0, nextList = 0.0
+        var count = 0
         var stage = Stage.hello
         var channel: SecureChannel?
         var pings = [UInt64: () -> Void]()
@@ -256,6 +335,7 @@ final class ReceiverServer: ObservableObject {
         }
         peer.link.onClose = { [weak self, weak peer] in
             guard let self, let peer else { return }
+            self.releaseDesktop(peer)
             self.peers[ObjectIdentifier(peer)] = nil
             // Соединение, закрытое до проверки ключа (молчало или оборвалось), идёт в счёт ограничителя.
             if peer.anonymous { self.limiter.record(peer.host) }
@@ -299,14 +379,29 @@ final class ReceiverServer: ObservableObject {
             pending?.phoneConfirmed = true
             finishPairingIfConfirmed()
 
-        case .established:
+        case .established(let device):
             peer.link.setDeadline(timing.idle)
             // Сообщение, которого эта версия не знает (iPhone новее), пропускается без разрыва связи.
             guard let message = try open(frame, from: peer, tolerant: true) else { return }
             switch message {
             case .ping(let id): send(.pong(id), to: peer)
             case .pong(let id): peer.pings.removeValue(forKey: id)?()
-            case .command(let command): onCommand(command)
+            case .awakeRequest(let minutes):
+                let now = ProcessInfo.processInfo.systemUptime
+                guard minutes == 0 ? awake.seconds > 0 : now >= nextPowerRequest else { return }
+                nextPowerRequest = now + 5
+                power.request(minutes, by: device.key)
+            case .desktop(let packet): handleDesktop(packet, peer: peer, device: device)
+            case .command(let command):
+                // Пока открыта системная проверка, пропускаем только отпускание.
+                if desktop?.authorizing == true {
+                    switch command {
+                    case .button(_, down: false, clicks: _): break
+                    case .modifiers(let flags) where flags.isEmpty: break
+                    default: return
+                    }
+                }
+                onCommand(command)
             default: throw ProtocolError.unexpected
             }
 
@@ -352,6 +447,7 @@ final class ReceiverServer: ObservableObject {
         peer.stage = .established(device)
         peer.link.setDeadline(timing.idle)
         send(.accepted, to: peer)
+        send(.awakeStatus(awake), to: peer)
         snapshot().forEach { send($0, to: peer) }
         refreshConnected()
     }
@@ -369,6 +465,7 @@ final class ReceiverServer: ObservableObject {
             pending = nil
         }
         peer.stage = .rejected
+        releaseDesktop(peer)
         // Прежний срок не должен оборвать соединение раньше, чем уйдёт отказ.
         peer.link.setDeadline(2)
         send(.rejected(reason), to: peer, thenClose: true)

@@ -12,6 +12,7 @@ enum LocalNetwork {
         tcp.keepaliveCount = 3
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.acceptLocalOnly = true
+        parameters.includePeerToPeer = true
         parameters.prohibitedInterfaceTypes = [.cellular]
         return parameters
     }

@@ -642,3 +642,83 @@ final class LayoutTests: XCTestCase {
         }
     }
 }
+
+extension TrackpadEngineTests {
+    func testSingleUpdatePointerAndScroll() {
+        engine.began(1, at: .zero, time: 0)
+        engine.moved([1: point(20, -8)], time: 0.02)
+        engine.ended(1, time: 0.03)
+        XCTAssertGreaterThan(pointerTravel.dx, 0)
+        XCTAssertLessThan(pointerTravel.dy, 0)
+        commands = []
+        engine.began(1, at: .zero, time: 1)
+        engine.began(2, at: point(40, 0), time: 1)
+        engine.moved([1: point(-20, 10), 2: point(20, 10)], time: 1.02)
+        XCTAssertEqual(commands, [.scroll(dx: -44, dy: 22)])
+    }
+
+    func testCancelledTapCannotArmNextDrag() {
+        engine.began(1, at: .zero, time: 0)
+        engine.ended(1, time: 0.01)
+        engine.cancelled()
+        commands = []
+        engine.began(2, at: .zero, time: 0.1)
+        engine.moved([2: point(20, 0)], time: 0.12)
+        XCTAssertEqual(commands.count, 1)
+        XCTAssertGreaterThan(pointerTravel.dx, 0)
+    }
+
+    func testThirdFingerCancelsOldScrollMomentum() {
+        engine.began(1, at: .zero, time: 0)
+        engine.began(2, at: point(40, 0), time: 0)
+        engine.moved([1: point(0, 15), 2: point(40, 15)], time: 0.01)
+        engine.moved([1: point(0, 30), 2: point(40, 30)], time: 0.02)
+        engine.began(3, at: point(80, 30), time: 0.03)
+        commands = []
+        engine.ended(3, time: 0.04)
+        engine.ended(2, time: 0.05)
+        engine.ended(1, time: 0.06)
+        engine.tick(0.08)
+        XCTAssertTrue(commands.isEmpty)
+        XCTAssertFalse(engine.needsTicks)
+    }
+
+    func testDesktopFlushesLastDeltaAndFractions() {
+        var motion = RelativeMotion()
+        XCTAssertEqual(motion.step(point(1.25, -1.25), time: 1, final: false), .move(dx: 2, dy: -2))
+        XCTAssertNil(motion.step(point(1, -1), time: 1.008, final: false))
+        XCTAssertEqual(motion.step(point(0.25, -0.25), time: 1.009, final: true), .move(dx: 3, dy: -3))
+        XCTAssertNil(motion.step(.zero, time: 2, final: true))
+    }
+}
+
+extension CommandTests {
+    func testKeyboardControlCharactersAndUnicode() throws {
+        for (text, code) in [("\r", KeyCode.returnKey), ("\r\n", KeyCode.returnKey), ("\n", KeyCode.returnKey),
+                             ("\t", KeyCode.tab), ("\u{1b}", KeyCode.escape), ("\u{8}", KeyCode.delete),
+                             ("\u{7f}", KeyCode.delete)] {
+            XCTAssertEqual(KeyboardInput.key(for: text, held: .shift), code)
+        }
+        XCTAssertEqual(KeyboardInput.key(for: "с", held: .command), 8)
+        XCTAssertEqual(KeyboardInput.key(for: "C", held: .command), 8)
+        let input = RecordingInput()
+        let router = CommandRouter(input: input, media: input, apps: input)
+        for text in ["ё", "Привет", "Hello", "àèéìòù", "È", "👋🏽"] {
+            XCTAssertNil(KeyboardInput.key(for: text, held: []))
+            let sequence = KeyboardInput.sequence(.text(text), held: .option)
+            XCTAssertEqual(sequence, [.modifiers([]), .text(text)])
+            for item in sequence { router.perform(try Command(decoding: item.encoded())) }
+            XCTAssertEqual(input.log.suffix(2), ["hold ", "text " + text])
+        }
+    }
+
+    func testShortcutConsumesModifiersOnce() {
+        let command = Command.key(code: KeyCode.letter("z"), modifiers: .command)
+        XCTAssertEqual(KeyboardInput.sequence(command, held: .shift),
+                       [.key(code: 6, modifiers: [.shift, .command]), .modifiers([])])
+        XCTAssertEqual(KeyboardInput.sequence(.system(.spaceRight), held: .option),
+                       [.modifiers([]), .system(.spaceRight)])
+        let click = Command.button(.left, down: true, clicks: 1)
+        XCTAssertEqual(KeyboardInput.sequence(click, held: .shift), [click])
+    }
+}

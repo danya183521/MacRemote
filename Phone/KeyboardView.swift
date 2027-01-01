@@ -141,9 +141,10 @@ struct RepeatTile: View {
             guard down else { return }
             Haptics.tap()
             action()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in
-                timer = Timer.scheduledTimer(withTimeInterval: 0.07, repeats: true) { _ in action() }
-            }
+            let repeatTimer = Timer(timeInterval: 0.07, repeats: true) { _ in action() }
+            repeatTimer.fireDate = Date(timeIntervalSinceNow: 0.47)
+            timer = repeatTimer
+            RunLoop.main.add(repeatTimer, forMode: .common)
         } label: { pressed in
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .medium))

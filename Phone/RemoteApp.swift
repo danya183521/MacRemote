@@ -107,6 +107,7 @@ private struct DiscoveryView: View {
                 .padding(.top, 4)
             Spacer(minLength: 24)
             VStack(spacing: 10) {
+                LocalAddress(client: client)
                 if browser.denied {
                     deniedCard
                 } else if browser.macs.isEmpty {
@@ -218,6 +219,9 @@ private struct MainView: View {
             screen(KeyboardScreen())
                 .tabItem { Label("Клавиши", systemImage: "keyboard.fill") }
                 .tag("keyboard")
+            screen(DesktopView(client: client))
+                .tabItem { Label("Экран", systemImage: "display") }
+                .tag("desktop")
             screen(MediaScreen(client: client))
                 .tabItem { Label("Медиа", systemImage: "playpause.fill") }
                 .tag("media")
@@ -244,7 +248,7 @@ private struct MainView: View {
                 .disabled(client.phase != .connected)
                 .opacity(client.phase == .connected ? 1 : 0.35)
                 .overlay {
-                    if client.phase != .connected { WaitingOverlay(connecting: client.phase == .connecting) }
+                    if client.phase != .connected { WaitingOverlay(client: client, connecting: client.phase == .connecting) }
                 }
         }
             .background(Theme.backdrop)
@@ -285,10 +289,12 @@ private struct MainView: View {
 }
 
 private struct WaitingOverlay: View {
+    let client: RemoteClient
     let connecting: Bool
 
     var body: some View {
         VStack(spacing: 12) {
+            LocalAddress(client: client)
             ProgressView().controlSize(.large)
             Text(connecting ? "Подключение…" : "Поиск Mac в сети…").font(.headline)
             Text("Mac должен быть включён, а Mac Remote на нём — запущен.")
@@ -364,6 +370,9 @@ private struct SettingsForm: View {
     var body: some View {
         Form {
             Section {
+                if let status = client.awake {
+                    AwakeControls(status: status, request: client.setAwake)
+                }
                 LabeledContent("Mac", value: mac.name)
                 LabeledContent("Состояние", value: client.phase == .connected ? "Подключено" : "Нет связи")
                 if client.phase == .connected, let time = client.roundTrip {

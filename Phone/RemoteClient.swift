@@ -67,6 +67,29 @@ final class RemoteClient: ObservableObject {
     @Published private(set) var icons = [String: Data]()
     private var iconsRequested = Set<String>()
 
+    @Published private(set) var awake: AwakeStatus?
+    func setAwake(_ minutes: Int) {
+        guard let attempt, attempt.stage == .connected, awake != nil else { return }
+        send(.awakeRequest(minutes), in: attempt)
+    }
+
+    var desktopEvent: (Desktop) -> Void = { _ in }
+    private var manual: DiscoveredMac?
+
+    func connectLocal(_ address: String, port: UInt16) {
+        guard active, phase != .connected, privateIPv4(address),
+              let ip = IPv4Address(address), port > 0, let port = NWEndpoint.Port(rawValue: port) else { return }
+        cancelAttempt()
+        let target = DiscoveredMac(id: address, fingerprint: nil, endpoint: .hostPort(host: .ipv4(ip), port: port))
+        manual = target
+        begin(pairedMac == nil ? .pair : .authenticate, target)
+    }
+
+    func desktop(_ packet: Desktop) {
+        guard let attempt, attempt.stage == .connected else { return }
+        send(.desktop(packet), in: attempt)
+    }
+
     private let identity: DeviceIdentity
     private let store: SecretStore
     private let name: String
@@ -101,6 +124,7 @@ final class RemoteClient: ObservableObject {
 
     /// Начинает первичное сопряжение с выбранным Mac.
     func pair(with mac: DiscoveredMac) {
+        manual = nil
         cancelAttempt()
         begin(.pair, mac)
     }
@@ -123,6 +147,7 @@ final class RemoteClient: ObservableObject {
     /// Забывает Mac: закреплённый ключ удаляется из Keychain.
     func forget() {
         try? store.write(nil, for: PairedMac.storageKey)
+        manual = nil
         pairedMac = nil
         cancelAttempt()
         phase = .idle
@@ -195,7 +220,7 @@ final class RemoteClient: ObservableObject {
         retry?.cancel()
         let print = fingerprint(of: mac.key)
         guard let target = discovered.first(where: { $0.fingerprint == print })
-                ?? discovered.first(where: { $0.fingerprint == nil && $0.id == mac.serviceName }) else {
+                ?? discovered.first(where: { $0.fingerprint == nil && $0.id == mac.serviceName }) ?? manual else {
             if phase != .searching { phase = .searching }
             return
         }
@@ -235,6 +260,8 @@ final class RemoteClient: ObservableObject {
     private func ended(_ attempt: Attempt) {
         guard self.attempt === attempt else { return }
         self.attempt = nil
+        awake = nil
+        desktopEvent(.ended("Соединение закрыто"))
         heartbeat?.cancel()
         attempt.pings.removeAll()
         system = nil
@@ -326,6 +353,8 @@ final class RemoteClient: ObservableObject {
             // Сообщение, которого эта версия не знает (Mac новее), пропускается без разрыва связи.
             guard let message = try open(frame, in: attempt, tolerant: true) else { return }
             switch message {
+            case .awakeStatus(let state): awake = state
+            case .desktop(let packet): desktopEvent(packet)
             case .ping(let id):
                 pingsFromMac += 1
                 send(.pong(id), in: attempt)
@@ -380,6 +409,7 @@ final class RemoteClient: ObservableObject {
 
     private func revoked(_ attempt: Attempt) {
         try? store.write(nil, for: PairedMac.storageKey)
+        manual = nil
         pairedMac = nil
         fail(attempt, .revoked)
     }

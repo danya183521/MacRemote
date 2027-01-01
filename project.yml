@@ -4,8 +4,8 @@ options:
 settings:
   SWIFT_VERSION: "5.0"
   DEVELOPMENT_LANGUAGE: ru
-  MARKETING_VERSION: "0.1"
-  CURRENT_PROJECT_VERSION: "1"
+  MARKETING_VERSION: "0.8.0"
+  CURRENT_PROJECT_VERSION: "8"
   GENERATE_INFOPLIST_FILE: YES
   INFOPLIST_KEY_CFBundleDisplayName: Mac Remote
   INFOPLIST_KEY_NSLocalNetworkUsageDescription: Mac Remote находит Mac и обменивается с ним командами только в локальной сети.
@@ -53,7 +53,7 @@ targets:
       TARGETED_DEVICE_FAMILY: "1"
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-      INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+      INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
   # Логика обеих сторон собирается в один тестовый пакет и проверяется через loopback.
   MacRemoteTests:
     type: bundle.unit-test
@@ -63,6 +63,8 @@ targets:
       - Shared
       - Tests
       - Mac/ReceiverServer.swift
+      - Mac/DesktopHost.swift
+      - Mac/AwakeController.swift
       - Mac/CommandRouter.swift
       - Mac/MusicController.swift
       - Mac/WindowLayout.swift

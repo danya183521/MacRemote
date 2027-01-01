@@ -159,3 +159,117 @@ final class StorageTests: XCTestCase {
         XCTAssertTrue(limiter.allows("a", now: 61.5))
     }
 }
+
+extension CryptoTests {
+    func testAuthenticatedInputThroughRouter() throws {
+        let (c, s) = try secrets(mode: .authenticate)
+        var sender = SecureChannel(secrets: c, role: .client)
+        var receiver = SecureChannel(secrets: s, role: .server)
+        var decoder = FrameDecoder()
+        let input = RecordingInput()
+        let router = CommandRouter(input: input, media: input, apps: input)
+        let functions: [UInt16] = [122,120,99,118,96,97,98,100,101,109,103,111]
+        XCTAssertEqual(KeyCode.function, functions)
+        var commands: [Command] = [.move(dx: -3, dy: 2), .scroll(dx: 44, dy: -22),
+                                   .modifiers(.command), .key(code: KeyCode.letter("c"), modifiers: .command),
+                                   .modifiers([]), .text("Ё hello perché"), .system(.spaceLeft)]
+        commands += functions.map { .key(code: $0, modifiers: []) }
+        let media: [MediaKey] = [.playPause, .previous, .next, .volumeDown, .volumeUp, .mute, .brightnessDown, .brightnessUp]
+        commands += media.map { .media($0) }
+        for item in commands {
+            let frame = FrameDecoder.frame(try sender.seal(Message.command(item).encoded()))
+            let body = try XCTUnwrap(decoder.append(frame).first)
+            guard case .command(let decoded) = try Message(decoding: receiver.open(body)) else { return XCTFail() }
+            router.perform(decoded)
+        }
+        var expected = ["move -3 2", "scroll 44 -22", "hold ⌘", "key 8 ⌘", "hold ", "text Ё hello perché", "key 123 ⌃"]
+        expected += functions.map { "key \($0) " }
+        expected += media.map { "media \($0)" }
+        XCTAssertEqual(input.log, expected)
+    }
+}
+
+extension StorageTests {
+    func testScreenGrantBoundToBothKeys() throws {
+        let memory = MemoryStore()
+        let store = try TrustStore(store: memory)
+        let phone = DeviceIdentity().publicKey, mac = DeviceIdentity().publicKey
+        let other = DeviceIdentity().publicKey
+        let device = TrustedDevice(key: phone, name: "iPhone", pairedAt: Date())
+        try store.add(device)
+        XCTAssertFalse(store.allowsScreen(phone, mac: mac))
+        try store.setScreen(phone, owner: mac)
+        let reopened = try TrustStore(store: memory)
+        XCTAssertTrue(reopened.allowsScreen(phone, mac: mac))
+        XCTAssertFalse(reopened.allowsScreen(phone, mac: other))
+        XCTAssertFalse(reopened.allowsScreen(other, mac: mac))
+        XCTAssertThrowsError(try reopened.setScreen(other, owner: mac))
+        try reopened.setScreen(phone, owner: nil)
+        XCTAssertFalse(try TrustStore(store: memory).allowsScreen(phone, mac: mac))
+        XCTAssertTrue(reopened.contains(phone))
+        try reopened.setScreen(phone, owner: mac)
+        try reopened.remove(phone)
+        try reopened.add(device)
+        XCTAssertFalse(reopened.allowsScreen(phone, mac: mac))
+    }
+}
+
+final class AwakeTests: XCTestCase {
+    func testWireAndBounds() throws {
+        for minutes in [0,15,30,60,120] {
+            XCTAssertEqual(try Message(decoding: Message.awakeRequest(minutes).encoded()), .awakeRequest(minutes))
+        }
+        let state = Message.awakeStatus(AwakeStatus(seconds: 7200))
+        XCTAssertEqual(try Message(decoding: state.encoded()), state)
+        XCTAssertThrowsError(try Message.awakeRequest(-1).encoded())
+        XCTAssertThrowsError(try Message(decoding: Data([0x71, 255])))
+        XCTAssertThrowsError(try Message(decoding: Message.awakeStatus(AwakeStatus(seconds: 7201)).encoded()))
+    }
+
+    func testTimeoutNoExtensionAndRevocation() {
+        let model = AwakeController()
+        var now = 10.0
+        var released = 0
+        model.now = { now }
+        model.safety = { nil }
+        model.acquire = { seconds in XCTAssertEqual(seconds, 900); return 42 }
+        model.release = { _ in released += 1 }
+        let key = Data([1])
+        model.request(15, by: key)
+        model.request(120)
+        now += 899
+        model.tick()
+        XCTAssertEqual(model.status.seconds, 1)
+        now += 1
+        model.tick()
+        XCTAssertEqual(released, 1)
+        model.request(15, by: key)
+        model.revoke(Data([2]))
+        XCTAssertEqual(model.status.seconds, 900)
+        model.revoke(key)
+        model.stop()
+        XCTAssertEqual(released, 2)
+        XCTAssertEqual(model.status.seconds, 0)
+    }
+
+    func testSafetyAndFailure() {
+        XCTAssertNil(AwakeController.unsafePower(percent: 16, hot: false))
+        XCTAssertNotNil(AwakeController.unsafePower(percent: 15, hot: false))
+        XCTAssertNotNil(AwakeController.unsafePower(percent: nil, hot: false))
+        XCTAssertNotNil(AwakeController.unsafePower(percent: 100, hot: true))
+        let model = AwakeController()
+        model.safety = { nil }
+        model.acquire = { _ in nil }
+        model.request(30)
+        XCTAssertNotNil(model.status.reason)
+        XCTAssertEqual(model.status.seconds, 0)
+        model.acquire = { _ in 7 }
+        var released = false
+        model.release = { _ in released = true }
+        model.request(60)
+        model.safety = { "hot" }
+        model.tick()
+        XCTAssertTrue(released)
+        XCTAssertEqual(model.status.reason, "hot")
+    }
+}
