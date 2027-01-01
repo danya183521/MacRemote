@@ -58,7 +58,7 @@ final class RemoteModel: ObservableObject {
                 DispatchQueue.main.async {
                     self?.applySettings()
                     // Mac сбрасывает удержанные модификаторы при разрыве связи — iPhone должен показывать то же.
-                    if !connected { self?.modifiers = [] }
+                    if !connected { self?.modifiers = []; self?.engine.cancelled() }
                 }
             }
             .store(in: &subscriptions)
@@ -73,23 +73,17 @@ final class RemoteModel: ObservableObject {
 
     /// Нажимает клавишу вместе с выбранными модификаторами; после этого модификаторы отпускаются.
     func press(_ code: UInt16, _ extra: Modifiers = []) {
-        send(.key(code: code, modifiers: modifiers.union(extra)))
+        send(.key(code: code, modifiers: extra))
         switch code {
         case KeyCode.delete: typed = String(typed.dropLast())
         case KeyCode.returnKey: typed = ""
         default: break
         }
-        guard !modifiers.isEmpty else { return }
-        modifiers = []
-        send(.modifiers([]))
     }
 
     /// Текст с клавиатуры iOS. Одиночный символ при зажатом модификаторе становится сочетанием клавиш.
     func type(_ text: String) {
-        if text == "\n" { return press(KeyCode.returnKey) }
-        if !modifiers.isEmpty, text.count == 1, let character = text.first, let code = KeyCode.code(for: character) {
-            return press(code)
-        }
+        if let code = KeyboardInput.key(for: text, held: modifiers) { return press(code) }
         var rest = Substring(text)
         while !rest.isEmpty {
             send(.text(String(rest.prefix(Command.maxTextLength))))
@@ -99,7 +93,9 @@ final class RemoteModel: ObservableObject {
     }
 
     func send(_ command: Command) {
-        client?.send(command)
+        let sequence = KeyboardInput.sequence(command, held: modifiers)
+        for item in sequence { client?.send(item) }
+        if sequence.contains(.modifiers([])), !modifiers.isEmpty { modifiers = [] }
     }
 
     func click(_ button: MouseButton) {

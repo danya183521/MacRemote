@@ -12,7 +12,10 @@ struct ReceiverApp: App {
                 StartupFailure()
             }
         } label: {
-            Image(systemName: "appletvremote.gen4")
+            Group {
+                if let server = model.server { DesktopIndicator(server: server) }
+                else { Image(systemName: "appletvremote.gen4") }
+            }
                 .accessibilityLabel("Mac Remote")
                 #if DEBUG
                 .onAppear { PanelSnapshot.takeIfRequested(model) }
@@ -47,6 +50,9 @@ private struct ReceiverPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
+            AwakeControls(status: server.awake, request: server.setAwake)
+            if let port = server.port { Text("Локальный порт \(String(port))").font(.caption) }
+            if let desktop = server.desktop { DesktopControls(session: desktop) }
             if server.storageFailed {
                 Label("Не удалось сохранить изменения в Связке ключей", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -133,6 +139,10 @@ private struct ReceiverPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Доверенные устройства").font(.subheadline.weight(.semibold))
                 ForEach(server.trusted) { device in
+                    if server.allowsScreen(device.key) {
+                        Button("Отозвать показ экрана · \(device.name)") { server.revokeScreen(device.key) }
+                            .font(.caption)
+                    }
                     DeviceRow(device: device, online: server.connected.contains(device.key), pingResult: pingResults[device.key],
                               ping: { ping(device) }, revoke: { revoking = device })
                 }
@@ -290,3 +300,33 @@ private enum PanelSnapshot {
     }
 }
 #endif
+
+private struct DesktopIndicator: View {
+    @ObservedObject var server: ReceiverServer
+    var body: some View {
+        Image(systemName: server.desktop == nil ? "appletvremote.gen4" : "rectangle.inset.filled.and.person.filled")
+        if server.desktop != nil { Text("Экран") }
+        if server.awake.seconds > 0 { Image(systemName: "cup.and.saucer.fill") }
+    }
+}
+
+private struct DesktopControls: View {
+    @ObservedObject var session: DesktopHost
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(session.running ? "Идёт показ экрана" : "Запрос показа экрана").bold()
+            Text("\(session.name) · \(session.fingerprint)").font(.caption)
+            Text("Дисплей \(String(session.id)) · \(session.sound ? "С системным звуком" : "Без звука")")
+            if !session.running && !session.authorizing {
+                Button("Всегда разрешать этому iPhone…") { session.approve(always: true) }
+                Text("Все дисплеи и системный звук по запросу. Доступ можно отозвать ниже.").font(.caption)
+            }
+            HStack {
+                if !session.running && !session.authorizing {
+                    Button("Разрешить один раз…") { session.approve() }
+                }
+                Button("Остановить", role: .destructive) { session.stop() }
+            }
+        }
+    }
+}

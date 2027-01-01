@@ -34,6 +34,9 @@ enum ProtocolError: Error, Equatable {
 
 /// Сообщения внутри зашифрованного канала: байт типа + полезная нагрузка.
 enum Message: Equatable {
+    case awakeRequest(Int)
+    case awakeStatus(AwakeStatus)
+    case desktop(Desktop)
     case identity(IdentityPayload)
     case pairingPending
     case pairingConfirm
@@ -67,6 +70,11 @@ enum Message: Equatable {
         case .music(let status): return Data([0x53]) + (try JSONEncoder().encode(status))
         case .speakers(let status): return Data([0x54]) + (try JSONEncoder().encode(status))
         case .apps(let status): return Data([0x51]) + (try JSONEncoder().encode(status))
+        case .awakeRequest(let minutes):
+            guard minutes == 0 || AwakeStatus.durations.contains(minutes) else { throw ProtocolError.malformed }
+            return Data([0x71, UInt8(minutes)])
+        case .awakeStatus(let status): return Data([0x72]) + (try JSONEncoder().encode(status))
+        case .desktop(let packet): return Data([0x70]) + (try packet.encode())
         case .icon(let id, let png):
             let name = Data(id.utf8)
             guard !name.isEmpty, name.count <= 255, name.count + png.count <= Wire.maxIcon else { throw ProtocolError.malformed }
@@ -95,6 +103,15 @@ enum Message: Equatable {
         case (0x53, 1...): self = .music(try Self.json(body))
         case (0x54, 1...): self = .speakers(try Self.json(body))
         case (0x51, 1...): self = .apps(try Self.json(body))
+        case (0x71, 1):
+            let minutes = Int(body[0])
+            guard minutes == 0 || AwakeStatus.durations.contains(minutes) else { throw ProtocolError.malformed }
+            self = .awakeRequest(minutes)
+        case (0x72, 1...512):
+            let status: AwakeStatus = try Self.json(body)
+            guard (0...7200).contains(status.seconds) else { throw ProtocolError.malformed }
+            self = .awakeStatus(status)
+        case (0x70, 1...): self = .desktop(try Desktop.decode(body))
         case (0x61, 2...):
             let length = Int(body[body.startIndex])
             let rest = body.dropFirst()

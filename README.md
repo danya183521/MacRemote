@@ -4,12 +4,15 @@
 <p align="center">iOS 17+ · macOS 14+ · SwiftUI · Local Wi-Fi</p>
 <p align="center"><a href="#build-and-pair">Build & pair</a> · <a href="README.ru.md">Инструкция на русском</a></p>
 
-<p align="center">
-<img src="Docs/screenshots/01-remote.png" width="23%" alt="Presentation remote">
-<img src="Docs/screenshots/02-trackpad.png" width="23%" alt="Trackpad">
-<img src="Docs/screenshots/03-keyboard.png" width="23%" alt="Keyboard shortcuts">
-<img src="Docs/screenshots/04-media.png" width="23%" alt="Safari controls">
-</p>
+## See the desktop and control it from one screen
+
+Open **Экран** and choose a display. Keep the trackpad below the live picture or turn the phone sideways to put it beside the video. Pinch to zoom, tap directly, or open the keyboard for shortcuts.
+
+<p align="center"><img src="Docs/screenshots/demo.png" width="280" alt="Illustrative layout with a fictional Demo Mac and a trackpad"><br><em>SwiftUI layout illustration with sample data. Actual controls may differ.</em></p>
+
+**[Download the Universal Mac receiver](https://github.com/danya183521/MacRemote/releases/tag/v0.8.0)** · [Screen and network guide (RU)](Docs/M8.md)
+
+Verify the ZIP against the SHA-256 on the release page before extracting it. Move Mac Remote.app to Applications. The build is ad hoc signed and not notarized. Gatekeeper may block it. Build from source with your own team if needed. Keep system protections enabled.
 
 Watching a movie on a monitor connected to your Mac? Pick a HomePod, adjust the volume and pause playback without leaving the couch. Switch to the trackpad to find the next video or type a search from your phone.
 
@@ -23,7 +26,7 @@ Watching a movie on a monitor connected to your Mac? Pick a HomePod, adjust the 
 
 ## Build and pair
 
-This is a source distribution. The app interface is in Russian. You need Xcode, XcodeGen and an Apple development team for device signing.
+Install the iPhone app from source with Xcode. There is no App Store build. Connect and unlock the iPhone, trust the Mac and enable Developer Mode if prompted. The app interface is in Russian. You need Xcode, XcodeGen and an Apple development team for device signing.
 
 ```sh
 git clone https://github.com/danya183521/MacRemote.git
@@ -33,8 +36,8 @@ xcodegen generate
 open MacRemote.xcodeproj
 ```
 
-1. In **Signing & Capabilities** for both targets, select your team and replace the example bundle IDs with unique IDs. To keep these changes across regeneration, edit [project.yml](project.yml) before running XcodeGen again.
-2. Run **Receiver** on your Mac. Grant Accessibility access for input control and allow incoming connections if prompted.
+1. In **Signing & Capabilities** for each target you build, select your team and replace the example bundle IDs with unique IDs. To keep these changes across regeneration, edit [project.yml](project.yml) before running XcodeGen again.
+2. Open the downloaded app or run **Receiver** on your Mac. Grant Accessibility access for input control and allow incoming connections if prompted.
 3. Run **Remote** on your iPhone. Allow Local Network access and connect both devices to the same Wi-Fi network.
 4. Choose **Добавить iPhone…** in the Mac menu bar, select your Mac on the phone and confirm only if both six-digit codes match.
 
@@ -53,3 +56,11 @@ Bonjour discovers nearby Macs. Commands travel over an encrypted local connectio
 ```sh
 xcodebuild -project MacRemote.xcodeproj -scheme Receiver -destination 'platform=macOS' test
 ```
+
+## Privacy and limits
+
+Pair only devices you control. A paired phone can type, click and run shortcuts, including in sensitive windows. Revoke lost devices immediately. The receiver authenticates paired keys and protects commands and media with ChaCha20-Poly1305. Screen and optional system audio stream in memory. No cloud relay or recording file is required.
+
+Approve screen sharing separately on the Mac and grant Screen Recording in System Settings. Prefer a single session. **Always allow** covers every display and system audio for that paired phone. Stop sharing from the menu bar or revoke screen access independently. Muting playback does not stop capture. Start without audio to exclude it.
+
+On Personal Hotspot, join the iPhone network from the Mac. If discovery fails, choose **По локальному IP…** and enter the Mac’s private IPv4 address and current receiver port. Do not forward ports. Hotspot routing and Apple peer-to-peer discovery depend on the OS. Neither is guaranteed. 1080p and 60 fps are ceilings, not measured performance. Timed idle sleep prevention does not wake a Mac or guarantee operation with its lid closed.
